@@ -1,0 +1,16 @@
+{
+  "name": "maskbreak-cloudflare-worker",
+  "private": true,
+  "type": "module",
+  "scripts": { "deploy": "wrangler deploy", "test": "node --test" },
+  "devDependencies": { "wrangler": "4.151.2", "miniflare": "5.20261019.0-beta" },
+  "cloudflare": {
+    "bindings": {
+      "MASKBREAK_API_KEY": { "description": "Paste your live Maskbreak API key. Find it in your Maskbreak dashboard under API keys." },
+      "FORM_PATH": { "description": "Page containing your form. Keep /signup if your form lives there." },
+      "SUBMIT_PATH": { "description": "Leave empty if the form posts to the same page. Otherwise enter its POST path, for example /api/register." },
+      "PROTECTED_ACTION": { "description": "Use signup, login, checkout or account_recovery." },
+      "MASKBREAK_MODE": { "description": "Start with watch to let submissions through while you inspect checks. Choose enforce when ready." }
+    }
+  }
+}
