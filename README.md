@@ -4,6 +4,8 @@ Check signups on an existing website behind Cloudflare. The Worker adds Maskbrea
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/sentinelsup/maskbreak-cloudflare-worker)
 
+Open the [Maskbreak Worker setup](https://maskbreak.com/dashboard?install=cloudflare#integration) and paste your signup page URL. If the form submits to another path, enter that URL too. The guide gives you the Cloudflare routes and Worker settings for those addresses.
+
 1. **Deploy.** In Cloudflare, connect your Git account if prompted. Paste your live key from [Maskbreak API keys](https://maskbreak.com/settings#api-keys) into the **MASKBREAK_API_KEY** secret and deploy. The defaults fit a signup page that posts to `/signup`.
 2. **Attach your website.** In the new Worker's **Settings → Domains & Routes → Add → Route**, pick your zone and enter your actual hostname and path, for example `www.example.com/signup*`. Keep the final star to include query strings. The hostname needs a proxied DNS record pointing to your existing origin.
 
