@@ -4,10 +4,14 @@ export function panelConfig(raw = {}) {
   const text = (value, fallback, max) => typeof value === 'string' && value.trim()
     ? value.trim().slice(0, max) : fallback;
   let supportUrl = '';
-  try {
-    const url = new URL(raw.supportUrl);
-    if (url.protocol === 'https:' && !url.username && !url.password) supportUrl = url.href;
-  } catch {}
+  if (raw.supportUrl) {
+    try {
+      const url = new URL(raw.supportUrl);
+      if (url.protocol === 'https:' && !url.username && !url.password) supportUrl = url.href;
+    } catch {
+      console.debug('[Maskbreak] Ignored a malformed support URL.');
+    }
+  }
   return {
     brand: text(raw.brand, 'This website', 60),
     blockTitle: text(raw.blockTitle, 'This request was blocked', 100),
@@ -35,19 +39,41 @@ export const panelCSS = `
 @media(max-width:380px){.mb-panel{padding:22px 16px;border-radius:14px}.mb-panel h1{font-size:23px}}
 `;
 
-export function panelMarkup(decision, raw, { close = false, captcha = false, preview = false } = {}) {
+// Keep one layout for the native Worker response and the browser dialog.
+// Only this module supplies tag and attribute names. Custom copy stays text.
+function node(tag, attrs, ...children) {
+  return { tag, attrs, children: children.filter(child => child !== false) };
+}
+
+export function panelTree(decision, raw, { close = false, captcha = false, preview = false } = {}) {
   const config = panelConfig(raw);
   const block = decision === 'block';
-  return `<section class="mb-panel" style="--mb-accent:${config.accent}" aria-labelledby="mb-title">
-    <div class="mb-top"><span class="mb-brand">${escape(config.brand)}</span>${close ? '<button type="button" class="mb-close" aria-label="Close">Close</button>' : ''}</div>
-    <div class="mb-icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>${block ? '<path d="m9 9 6 6m0-6-6 6"/>' : '<path d="M12 7v6m0 3v1"/>'}</svg></div>
-    <h1 id="mb-title">${escape(block ? config.blockTitle : config.reviewTitle)}</h1>
-    <p>${escape(block ? config.blockMessage : config.reviewMessage)}</p>
-    ${captcha && !block ? '<div class="mb-captcha"></div><p class="mb-status" role="status" aria-live="polite"></p>' : ''}
-    <div class="mb-note">${preview ? 'Preview only. No visitor is being checked.' : block ? 'The protected action has not been completed.' : captcha ? 'Complete the check to retry this request securely.' : 'The website owner must verify this request before it can continue.'}</div>
-    ${config.supportUrl ? `<a class="mb-support" href="${escape(config.supportUrl)}" rel="noopener noreferrer" target="_blank">Contact website support</a>` : ''}
-    <div class="mb-foot">Protected by <strong>Maskbreak</strong></div>
-  </section>`;
+  const note = preview ? 'Preview only. No visitor is being checked.' : block ? 'The protected action has not been completed.'
+    : captcha ? 'Complete the check to retry this request securely.' : 'The website owner must verify this request before it can continue.';
+  return node('section', { class: 'mb-panel', style: '--mb-accent:' + config.accent, 'aria-labelledby': 'mb-title' },
+    node('div', { class: 'mb-top' }, node('span', { class: 'mb-brand' }, config.brand),
+      close && node('button', { type: 'button', class: 'mb-close', 'aria-label': 'Close' }, 'Close')),
+    node('div', { class: 'mb-icon', 'aria-hidden': 'true' },
+      node('svg', { width: '26', height: '26', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7' },
+        node('path', { d: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' }),
+        node('path', { d: block ? 'm9 9 6 6m0-6-6 6' : 'M12 7v6m0 3v1' }))),
+    node('h1', { id: 'mb-title' }, block ? config.blockTitle : config.reviewTitle),
+    node('p', {}, block ? config.blockMessage : config.reviewMessage),
+    captcha && !block && node('div', { class: 'mb-captcha' }),
+    captcha && !block && node('p', { class: 'mb-status', role: 'status', 'aria-live': 'polite' }),
+    node('div', { class: 'mb-note' }, note),
+    !!config.supportUrl && node('a', { class: 'mb-support', href: config.supportUrl, rel: 'noopener noreferrer', target: '_blank' }, 'Contact website support'),
+    node('div', { class: 'mb-foot' }, 'Protected by ', node('strong', {}, 'Maskbreak')));
+}
+
+function markup(part) {
+  if (typeof part === 'string') return escape(part);
+  const attributes = Object.entries(part.attrs).map(([name, value]) => ' ' + name + '="' + escape(value) + '"').join('');
+  return '<' + part.tag + attributes + '>' + part.children.map(markup).join('') + '</' + part.tag + '>';
+}
+
+export function panelMarkup(decision, raw, options) {
+  return markup(panelTree(decision, raw, options));
 }
 
 export function panelPage(decision, config) {

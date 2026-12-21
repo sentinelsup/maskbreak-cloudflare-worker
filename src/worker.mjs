@@ -103,7 +103,10 @@ async function readBytes(message, signal) {
   const bytes = new Uint8Array(MAX_BYTES);
   let length = 0;
   let cancellation;
-  const cancel = () => { cancellation = reader.cancel().catch(() => {}); };
+  const cancel = () => {
+    if (!cancellation) cancellation = reader.cancel().catch(() => console.warn('[Maskbreak] Stream cleanup failed.'));
+    return cancellation;
+  };
   signal.addEventListener('abort', cancel, { once: true });
   try {
     for (;;) {
@@ -117,7 +120,7 @@ async function readBytes(message, signal) {
     }
   } finally {
     signal.removeEventListener('abort', cancel);
-    await (cancellation || reader.cancel().catch(() => {}));
+    await cancel();
     reader.releaseLock();
   }
 }
@@ -147,13 +150,14 @@ function liveVerdict(value) {
 }
 
 function complete(value) {
-  // /v1/evaluate omits device when the device event lookup failed. An allow
-  // alone does not prove either layer ran. No invented "complete" API flag.
-  return typeof value.ip === 'string' && value.ip.trim() !== '' && value.ip !== 'unknown'
-    && booleans(value.network, ['vpn', 'proxy', 'datacenter', 'anonymous', 'tor', 'residential'])
+  // An allow alone cannot establish that either reading completed.
+  return value.network?.complete === true && value.network.sdk_blocked === false
+    && value.device_evidence === 'ok' && value.device?.complete === true
+    && booleans(value.network, ['vpn', 'proxy', 'datacenter', 'anonymous', 'residential'])
     && booleans(value.device, ['antidetect', 'automation', 'emulator', 'virtual_machine',
       'incognito', 'privacy_mode', 'ip_blocklisted', 'high_activity'])
-    && Number.isFinite(value.device.tampering_score);
+    && Number.isFinite(value.device.tampering_score)
+    && typeof value.ip === 'string' && value.ip.trim() !== '' && value.ip !== 'unknown';
 }
 
 function browserTokens(bytes, type) {
@@ -174,8 +178,15 @@ function browserTokens(bytes, type) {
   if (!validToken(token, 32768) || !validToken(fingerprintEventId, 256)) {
     throw deny(403, 'Browser verification required');
   }
+  const out = { token, fingerprintEventId };
+  const tz = typeof fields.sentinel_tz === 'string' && fields.sentinel_tz ? fields.sentinel_tz : fields.tz;
+  if (typeof tz === 'string' && tz.length > 0 && tz.length <= 128 && tz.trim() === tz) out.tz = tz;
+  // Native forms serialize the probe. Sentinel.collect() can supply a JSON object.
+  const probe = fields.sentinel_probe || fields.browserProbe;
+  if (object(probe)) out.browserProbe = probe;
+  if (typeof probe === 'string' && probe.length > 0 && probe.length <= 65536) out.browserProbe = probe;
   // Send only verification inputs, never passwords, cookies, or form fields.
-  return { token, fingerprintEventId };
+  return out;
 }
 
 function validToken(value, max) {
@@ -280,7 +291,12 @@ async function gate(request, env, enforce) {
           'Content-Type': 'application/json',
           Accept: 'application/json',
         },
-        body: JSON.stringify({ ...inputs, event: action }),
+        body: JSON.stringify({
+          ...inputs,
+          event: action,
+          ...(env.MASKBREAK_PROJECT_ID && /^\d+$/.test(String(env.MASKBREAK_PROJECT_ID).trim()) ? { projectId: Number(String(env.MASKBREAK_PROJECT_ID).trim()) } : {}),
+          ...(env.MASKBREAK_SITE_ID && typeof env.MASKBREAK_SITE_ID === 'string' && env.MASKBREAK_SITE_ID.trim() ? { siteId: env.MASKBREAK_SITE_ID.trim() } : {}),
+        }),
         redirect: 'manual', // Never send the key to a redirect destination.
         cache: 'no-store',
         signal,
@@ -349,6 +365,9 @@ function logWatch(check, forwarded, mode = 'watch') {
       ? verdict.reasons.filter(reason => typeof reason === 'string').slice(0, 10).map(reason => reason.slice(0, 200))
       : null,
     risk_score: Number.isFinite(verdict.risk_score) ? verdict.risk_score : null,
+    ...(verdict.device && typeof verdict.device.antidetect_product === 'string' && verdict.device.antidetect_product
+      ? { antidetect_product: verdict.device.antidetect_product.slice(0, 64) }
+      : {}),
     request_id: typeof check.requestId === 'string' ? check.requestId.slice(0, 100) : null,
     enforce_would: check.response ? 'return ' + check.response.status : 'continue',
     forwarded,

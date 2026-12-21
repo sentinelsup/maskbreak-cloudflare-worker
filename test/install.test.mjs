@@ -82,8 +82,9 @@ test('leaves unrelated forms uninstrumented on the signup page', async t => {
 test('enforce forwards a complete allow exactly once', async t => {
   const evaluation = () => Response.json({
     status: 'success', decision: 'allow', risk_score: 0, ip: '192.0.2.1',
-    network: { vpn: false, proxy: false, datacenter: false, anonymous: false, tor: false, residential: true },
-    device: { antidetect: false, automation: false, emulator: false, virtual_machine: false,
+    network: { complete: true, sdk_blocked: false, vpn: false, proxy: false, datacenter: false, anonymous: false, residential: true },
+    device_evidence: 'ok',
+    device: { complete: true, antidetect: false, automation: false, emulator: false, virtual_machine: false,
       incognito: false, privacy_mode: false, ip_blocklisted: false, high_activity: false, tampering_score: 0 }
   });
   const { get, calls } = await setup(t, {MASKBREAK_MODE: 'enforce'}, page, evaluation);
@@ -102,4 +103,67 @@ test('enforce stops an API redirect and keeps the key on the evaluation request'
     body: JSON.stringify({monocle: 'network-value', sentinel_fp: 'device-value'})});
   assert.equal(response.status, 503);
   assert.deepEqual(calls.map(c => c.url), ['https://maskbreak.com/v1/evaluate']);
+});
+
+const publicSite = 'site_Abcd0123456789ABCDEFG';
+const probe = { environment: { browser: 'fixture' } };
+const evidence = { monocle: 'network-value', sentinel_fp: 'device-value', sentinel_tz: 'Europe/Tallinn' };
+const expected = { token: evidence.monocle, fingerprintEventId: evidence.sentinel_fp,
+  tz: evidence.sentinel_tz, siteId: publicSite, event: 'signup' };
+
+test('native signup forwards the public site, network, device and browser probe while preserving app fields', async t => {
+  const { get, calls } = await setup(t, { MASKBREAK_SITE_ID: publicSite });
+  const html = await (await get('/signup')).text();
+  assert.match(html, new RegExp('data-site="' + publicSite + '"'));
+  assert.doesNotMatch(html, /sk_live_/);
+  const fields = new URLSearchParams({ ...evidence, sentinel_probe: JSON.stringify(probe), email: 'local@example.invalid' }).toString();
+  const result = await get('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: fields });
+  assert.equal(result.status, 201);
+  assert.deepEqual(JSON.parse(calls[1].body), { ...expected, browserProbe: JSON.stringify(probe) });
+  assert.equal(calls[2].body, fields);
+});
+
+test('JavaScript signup handles the SDK probe object without trusting form-supplied project selectors', async t => {
+  const { get, calls } = await setup(t, { MASKBREAK_SITE_ID: publicSite });
+  const fields = JSON.stringify({ ...evidence, sentinel_probe: probe, siteId: 'site_elsewhere', projectId: 99 });
+  const result = await get('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: fields });
+  assert.equal(result.status, 201);
+  assert.deepEqual(JSON.parse(calls[0].body), { ...expected, browserProbe: probe });
+});
+
+test('preinstalled scripts retain their settings and receive the public ID only when missing', async t => {
+  const withScript = site => '<html><body><form method="post" action="/api/register"></form><script src="' + sdk + '" data-probe="off" ' + site + '></script></body></html>';
+  const { get } = await setup(t, { MASKBREAK_SITE_ID: publicSite }, withScript(''));
+  const html = await (await get('/signup')).text();
+  assert.equal(html.split(sdk).length - 1, 1);
+  assert.match(html, /data-probe="off"/);
+  assert.ok(html.includes('data-site="' + publicSite + '"'));
+  const existing = 'data-site="site_Existing0123456789"';
+  const installed = await setup(t, { MASKBREAK_SITE_ID: publicSite }, withScript(existing));
+  assert.ok((await (await installed.get('/signup')).text()).includes(existing));
+});
+
+test('a document without closing tags still receives its site selector', async t => {
+  const { get } = await setup(t, {MASKBREAK_SITE_ID:publicSite}, '<form method="post" action="/api/register"></form>');
+  const html = await (await get('/signup')).text();
+  assert.equal(html.split(sdk).length - 1, 1);
+  assert.ok(html.includes('data-site="' + publicSite + '"'));
+});
+
+test('invalid selectors never reach the generated tag', async t => {
+  const { get } = await setup(t, { MASKBREAK_SITE_ID: 'not-a-public-id' });
+  assert.doesNotMatch(await (await get('/signup')).text(), /data-site=|not-a-public-id/);
+});
+
+test('enforce requires current complete device and network coverage', async t => {
+  const { get, calls } = await setup(t, { MASKBREAK_MODE: 'enforce' }, page, () => Response.json({
+    status: 'success', decision: 'allow', risk_score: 0, ip: '192.0.2.1',
+    network: { complete: false, sdk_blocked: true, vpn: false, proxy: false, datacenter: false, anonymous: false, tor: false, residential: true },
+    device: { complete: true, antidetect: false, automation: false, emulator: false, virtual_machine: false,
+      incognito: false, privacy_mode: false, ip_blocklisted: false, high_activity: false, tampering_score: 0 },
+    device_evidence: 'ok'
+  }));
+  const r = await get('/api/register', {method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(evidence)});
+  assert.equal(r.status, 503);
+  assert.equal(calls.length, 1);
 });
