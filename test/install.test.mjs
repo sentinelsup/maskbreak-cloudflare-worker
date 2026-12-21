@@ -38,6 +38,7 @@ test('injects the SDK once, marks only the protected POST, and preserves the ori
   assert.equal(html.split(sdk).length - 1, 1);
   assert.equal(html.split('monocle-enriched').length - 1, 1);
   assert.match(html, /class="store monocle-enriched"/);
+  assert.doesNotMatch(html, /data-maskbreak-wait/);
   assert.deepEqual(calls.map(c => c.url), [origin + '/signup?from=home']);
 });
 
@@ -152,7 +153,31 @@ test('a document without closing tags still receives its site selector', async t
 
 test('invalid selectors never reach the generated tag', async t => {
   const { get } = await setup(t, { MASKBREAK_SITE_ID: 'not-a-public-id' });
-  assert.doesNotMatch(await (await get('/signup')).text(), /data-site=|not-a-public-id/);
+  assert.doesNotMatch(await (await get('/signup')).text(), /data-site=|not-a-public-id|data-maskbreak-wait/);
+});
+
+test('only the configured native signup gets the bounded wait', async t => {
+  const { get } = await setup(t, { MASKBREAK_SITE_ID: publicSite });
+  const html = await (await get('/signup')).text();
+  assert.equal(html.split('data-maskbreak-wait').length - 1, 1);
+  assert.match(html, /<form [^>]*class="store monocle-enriched"[^>]*data-maskbreak-wait="true"/);
+  const login = await setup(t, { MASKBREAK_SITE_ID: publicSite, PROTECTED_ACTION: 'login' });
+  const loginPage = await (await login.get('/signup')).text();
+  assert.match(loginPage, /monocle-enriched/);
+  assert.doesNotMatch(loginPage, /data-maskbreak-wait/);
+});
+
+test('respects native wait opt-outs and skips script-managed and new-window posts', async t => {
+  const attrs = [
+    'data-maskbreak-wait="false"', 'onsubmit="register(event)"', 'hx-post="/api/register"',
+    'data-hx-post="/api/register"', 'data-remote="true"', 'target="_blank"'
+  ];
+  const forms = attrs.map(a => '<form method="post" action="/api/register" ' + a + '></form>').join('');
+  const { get } = await setup(t, { MASKBREAK_SITE_ID: publicSite, PROTECTED_ACTION: 'signup' }, forms);
+  const html = await (await get('/signup')).text();
+  assert.equal(html.split('monocle-enriched').length - 1, attrs.length);
+  assert.equal(html.split('data-maskbreak-wait').length - 1, 1);
+  assert.match(html, /data-maskbreak-wait="false"/);
 });
 
 test('enforce requires current complete device and network coverage', async t => {

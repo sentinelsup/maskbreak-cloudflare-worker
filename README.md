@@ -24,7 +24,11 @@ Use the exact paths including trailing slashes. If you protect login, checkout o
 
 Standard server-rendered, URL-encoded POST forms on the configured HTTPS page work without source edits. The Worker keeps your fields, cookies, CSRF checks and origin response. If the site already loads the Maskbreak script, the Worker reuses it. If that tag already has a `data-site` attribute, confirm it matches your project. Content Security Policy stays in effect.
 
-For a JavaScript app that renders its form in the browser or sends JSON, use the [browser SDK instructions](https://maskbreak.com/examples/cloudflare-workers/README.md#connect-the-browser). Map the results from `Sentinel.collect()` to your POST fields. Use `token` for `monocle`, `fingerprintEventId` for `sentinel_fp`, `browserProbe` for `sentinel_probe` and `tz` for `sentinel_tz`. Multipart file uploads are outside the guard's supported formats. If your site uses a strict CSP, allow the SDK and its collectors as described in the [integration guide](https://maskbreak.com/integrate.md).
+With a valid `MASKBREAK_SITE_ID` and the default `signup` action, the Worker adds `data-maskbreak-wait="true"` to matching native forms. If a visitor submits before the readings arrive, the SDK waits up to one second for them. A ready form submits immediately. A blocked collector can still leave an incomplete check.
+
+If JavaScript takes over submission, put `data-maskbreak-wait="false"` on the form to keep your handler in control. The Worker preserves this choice and skips the wait for forms with `onsubmit`, `hx-post`, `data-hx-post`, `data-remote` or a different target window.
+
+For a JavaScript app that renders its form in the browser or sends JSON, use the [browser SDK instructions](https://maskbreak.com/examples/cloudflare-workers/README.md#connect-the-browser). Call `await Sentinel.collect({ waitForBoth: true })` once per submission and map the results to your POST fields. Use `token` for `monocle`, `fingerprintEventId` for `sentinel_fp`, `browserProbe` for `sentinel_probe` and `tz` for `sentinel_tz`. Multipart file uploads are outside the guard's supported formats. If your site uses a strict CSP, allow the SDK and its collectors as described in the [integration guide](https://maskbreak.com/integrate.md).
 
 ### What the Worker does
 
