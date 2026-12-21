@@ -7,6 +7,7 @@
   "cloudflare": {
     "bindings": {
       "MASKBREAK_API_KEY": { "description": "Paste your live Maskbreak API key. Find it in your Maskbreak dashboard under API keys." },
+      "MASKBREAK_SITE_ID": { "description": "Copy the public site_… ID from this project’s script tag in Maskbreak. Use the same project’s live key." },
       "FORM_PATH": { "description": "Page containing your form. Keep /signup if your form lives there." },
       "SUBMIT_PATH": { "description": "Leave empty if the form posts to the same page. Otherwise enter its POST path, for example /api/register." },
       "PROTECTED_ACTION": { "description": "Use signup, login, checkout or account_recovery." },

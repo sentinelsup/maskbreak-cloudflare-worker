@@ -5,6 +5,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "vars": {
+    "MASKBREAK_SITE_ID": "",
     "FORM_PATH": "/signup",
     "SUBMIT_PATH": "",
     "PROTECTED_ACTION": "signup",

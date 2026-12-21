@@ -2,7 +2,7 @@ import guard from './worker.mjs';
 
 const sdkURL = 'https://maskbreak.com/assets/sentinel.js';
 
-function decorateFormPage(response, pageURL, submitPath) {
+function decorateFormPage(response, pageURL, submitPath, siteId) {
   if (response.status !== 200 || response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'text/html'
       || /^attachment/i.test(response.headers.get('Content-Disposition') || '')) return response;
 
@@ -10,9 +10,11 @@ function decorateFormPage(response, pageURL, submitPath) {
   let foundBase = false;
   let matched = false;
   let sdkFound = false;
+  const site = siteId ? ' data-site="' + siteId + '"' : '';
+  const tag = '<script defer src="' + sdkURL + '"' + site + '></script>';
   function addSDKBeforeEnd(end) {
     if (!matched || sdkFound) return;
-    end.before('<script defer src="' + sdkURL + '"></script>', { html: true });
+    end.before(tag, { html: true });
     sdkFound = true;
   }
   const html = new HTMLRewriter()
@@ -24,7 +26,11 @@ function decorateFormPage(response, pageURL, submitPath) {
     .on('script[src]', { element(el) {
       try {
         const src = new URL(el.getAttribute('src'), base);
-        if (src.origin + src.pathname === sdkURL) sdkFound = true;
+        if (src.origin + src.pathname === sdkURL) {
+          sdkFound = true;
+          // Respect an existing explicit choice, including the site's own consent settings.
+          if (siteId && !el.hasAttribute('data-site')) el.setAttribute('data-site', siteId);
+        }
       } catch { /* An invalid script URL cannot supply the SDK. */ }
     } })
     .on('form', { element(el) {
@@ -43,7 +49,7 @@ function decorateFormPage(response, pageURL, submitPath) {
     .on('body', { element(el) { el.onEndTag(addSDKBeforeEnd); } })
     .onDocument({ end(end) {
       // HTML can legally omit the body end tag.
-      if (matched && !sdkFound) end.append('<script defer src="' + sdkURL + '"></script>', { html: true });
+      if (matched && !sdkFound) end.append(tag, { html: true });
     } }).transform(response);
   // Validators and byte lengths from the origin refer to the unmodified HTML.
   for (const header of ['Content-Length', 'ETag', 'Last-Modified', 'Content-MD5', 'Content-Digest', 'Repr-Digest']) html.headers.delete(header);
@@ -53,16 +59,19 @@ function decorateFormPage(response, pageURL, submitPath) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const rawSite = typeof env.MASKBREAK_SITE_ID === 'string' ? env.MASKBREAK_SITE_ID.trim() : '';
+    // This public selector appears in the HTML. Never interpolate arbitrary bindings.
+    const siteId = /^site_[0-9A-Za-z]{16,64}$/.test(rawSite) ? rawSite : '';
     const formPath = env.FORM_PATH || '/signup';
     const submitPath = env.SUBMIT_PATH || formPath;
     const onSubmit = url.pathname === submitPath;
     const probe = request.method === 'HEAD' && /^[a-f0-9]{32}$/.test(url.searchParams.get('maskbreak_protection_test') || '');
     if (onSubmit && (request.method === 'POST' || probe)) {
-      return guard.fetch(request, { ...env, PROTECTED_HOST: url.host, PROTECTED_PATH: submitPath, PROTECTED_ACTION: env.PROTECTED_ACTION || 'signup' });
+      return guard.fetch(request, { ...env, MASKBREAK_SITE_ID: siteId, PROTECTED_HOST: url.host, PROTECTED_PATH: submitPath, PROTECTED_ACTION: env.PROTECTED_ACTION || 'signup' });
     }
     const response = await fetch(request, { redirect: 'manual' });
     if (request.method === 'GET' && url.protocol === 'https:' && url.pathname === formPath) {
-      return decorateFormPage(response, url, submitPath);
+      return decorateFormPage(response, url, submitPath, siteId);
     }
     return response;
   },
