@@ -2,7 +2,7 @@ import guard from './worker.mjs';
 
 const sdkURL = 'https://maskbreak.com/assets/sentinel.js';
 
-function decorateFormPage(response, pageURL, submitPath, siteId) {
+function decorateFormPage(response, pageURL, submitPath, siteId, actionType) {
   if (response.status !== 200 || response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'text/html'
       || /^attachment/i.test(response.headers.get('Content-Disposition') || '')) return response;
 
@@ -44,6 +44,14 @@ function decorateFormPage(response, pageURL, submitPath, siteId) {
       const classes = new Set((el.getAttribute('class') || '').split(/\s+/).filter(Boolean));
       classes.add('monocle-enriched');
       el.setAttribute('class', [...classes].join(' '));
+      // Only opt native signups into the SDK's bounded wait. Preserve explicit
+      // choices, including the opt-out for apps that intercept submit events.
+      const frame = el.getAttribute('target');
+      if (siteId && actionType === 'signup' && (!frame || frame === '_self') &&
+          !el.hasAttribute('data-maskbreak-wait') && !el.hasAttribute('onsubmit') &&
+          !el.hasAttribute('hx-post') && !el.hasAttribute('data-hx-post') && !el.hasAttribute('data-remote')) {
+        el.setAttribute('data-maskbreak-wait', 'true');
+      }
       matched = true;
     } })
     .on('body', { element(el) { el.onEndTag(addSDKBeforeEnd); } })
@@ -64,14 +72,15 @@ export default {
     const siteId = /^site_[0-9A-Za-z]{16,64}$/.test(rawSite) ? rawSite : '';
     const formPath = env.FORM_PATH || '/signup';
     const submitPath = env.SUBMIT_PATH || formPath;
+    const actionType = env.PROTECTED_ACTION || 'signup';
     const onSubmit = url.pathname === submitPath;
     const probe = request.method === 'HEAD' && /^[a-f0-9]{32}$/.test(url.searchParams.get('maskbreak_protection_test') || '');
     if (onSubmit && (request.method === 'POST' || probe)) {
-      return guard.fetch(request, { ...env, MASKBREAK_SITE_ID: siteId, PROTECTED_HOST: url.host, PROTECTED_PATH: submitPath, PROTECTED_ACTION: env.PROTECTED_ACTION || 'signup' });
+      return guard.fetch(request, { ...env, MASKBREAK_SITE_ID: siteId, PROTECTED_HOST: url.host, PROTECTED_PATH: submitPath, PROTECTED_ACTION: actionType });
     }
     const response = await fetch(request, { redirect: 'manual' });
     if (request.method === 'GET' && url.protocol === 'https:' && url.pathname === formPath) {
-      return decorateFormPage(response, url, submitPath, siteId);
+      return decorateFormPage(response, url, submitPath, siteId, actionType);
     }
     return response;
   },
