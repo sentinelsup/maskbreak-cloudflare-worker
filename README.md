@@ -2,7 +2,7 @@
 
 Check signups on an existing website behind Cloudflare. The Worker adds Maskbreak to a matching HTML form and checks its submission before it reaches your server.
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/maskbreak-labs/maskbreak-cloudflare-worker)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/maskbreak/maskbreak-cloudflare-worker)
 
 Open the [Maskbreak Worker setup](https://maskbreak.com/dashboard?install=cloudflare#integration) and paste your signup page URL. If the form submits to another path, enter that URL too. The guide gives you the Cloudflare routes and Worker settings for those addresses.
 
